@@ -58,8 +58,14 @@ router.get('/user/:userId', authMiddleware, async (req, res) => {
 router.get('/:id', authMiddleware, async (req, res) => {
   const { id } = req.params;
   try {
-    const document = await Document.findById(id);
-    if (!document) {
+    const document = await Document.findById(id).lean();
+    const canRead = document && (
+      document.owner.toString() === req.user._id ||
+      document.linkShareEnabled ||
+      document.sharedWith.some(s => s.email === req.user.email && !s.deleted)
+    );
+    // same 404 for "missing" and "not yours" so ids can't be probed
+    if (!canRead) {
       return res.status(404).json({ message: "Document not found" });
     }
     res.status(200).json(document);
