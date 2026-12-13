@@ -38,6 +38,7 @@ interface ContentBlock {
 interface Solin {
   _id: string;
   title: string;
+  accessType?: 'owner' | 'edit' | 'read';
   contentBlocks: ContentBlock[];
 }
 import { BASE_URL } from "../../config";
@@ -90,6 +91,9 @@ export default function SolinPage() {
   // --- Courses for AI ---
   const [userCourses, setUserCourses] = useState<string[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<string>("");
+
+  // people who only have the public link may view, not edit (the server enforces this too)
+  const readOnly = solin?.accessType === 'read';
 
   // 4. useRef hooks
   const colorAnim = useRef(new Animated.Value(0)).current;
@@ -184,7 +188,7 @@ export default function SolinPage() {
 
   // Update the saveSolin function
   const saveSolin = async (blocks: ContentBlock[]) => {
-    if (!solin || !authToken || !solinId) return;
+    if (!solin || !authToken || !solinId || readOnly) return;
     setSaving(true);
     try {
       const processedBlocks = blocks.map(block => ({
@@ -307,16 +311,19 @@ export default function SolinPage() {
               <TextInput
                 key={colIdx}
                 value={cell}
+                editable={!readOnly}
                 onChangeText={text => updateTableCell(index, rowIdx, colIdx, text)}
                 style={{ borderWidth: 1, borderColor: "#ccc", padding: 4, minWidth: 40, color: "#FFF" }}
               />
             ))}
           </View>
         ))}
-        <View style={{ flexDirection: "row", marginTop: 4 }}>
-          <Button title="Row" onPress={() => addTableRow(index)} />
-          <Button title="Col" onPress={() => addTableCol(index)} />
-        </View>
+        {!readOnly && (
+          <View style={{ flexDirection: "row", marginTop: 4 }}>
+            <Button title="Row" onPress={() => addTableRow(index)} />
+            <Button title="Col" onPress={() => addTableCol(index)} />
+          </View>
+        )}
       </View>
     );
   };
@@ -550,6 +557,7 @@ export default function SolinPage() {
 
   const renderItem = ({ item, index }: { item: ContentBlock; index: number }) => (
     <View key={item._id} style={styles.cellContainer}>
+      {!readOnly && (<>
       {/* Delete button */}
       <TouchableOpacity
         style={styles.deleteBtn}
@@ -578,6 +586,7 @@ export default function SolinPage() {
       <TouchableOpacity style={styles.moveDownBtn} onPress={() => moveBlock(index, index + 1)} disabled={index === solin.contentBlocks.length - 1}>
         <Text style={{ color: "#FFF", fontSize: 20, fontWeight: "bold" }}>↓</Text>
       </TouchableOpacity>
+      </>)}
 
       {/* Main content */}
       {(item.type === "header" || item.type === "paragraph" || item.type === "ai") && (
@@ -611,10 +620,11 @@ export default function SolinPage() {
                 : "Paragraph"
             }
             multiline
+            editable={!readOnly}
             blurOnSubmit={false}
             onContentSizeChange={e => handleContentSizeChange(item._id, e)}
           />
-          <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
+          {!readOnly && <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
             {item.type === "ai" && (
               <TouchableOpacity
                 style={[styles.formatButton, aiLoading && { opacity: 0.5 }]}
@@ -654,7 +664,7 @@ export default function SolinPage() {
             >
               <Text style={styles.colorBtnText}>Color</Text>
             </TouchableOpacity>
-          </View>
+          </View>}
         </View>
       )}
 
@@ -675,6 +685,7 @@ export default function SolinPage() {
           }}
           placeholder="Code snippet"
           multiline
+          editable={!readOnly}
           onContentSizeChange={e => handleContentSizeChange(item._id, e)}
         />
       )}
@@ -708,7 +719,7 @@ export default function SolinPage() {
         showsVerticalScrollIndicator={false}
       >
         {/* --- Course Selection for AI --- */}
-        {userCourses.length > 0 && (
+        {userCourses.length > 0 && !readOnly && (
           <View style={{ marginBottom: 16 }}>
             <Text style={{ color: '#FFF', marginBottom: 4 }}>Select Course Context:</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -755,7 +766,7 @@ export default function SolinPage() {
           </View>
         ))}
       </ScrollView>
-      {solin.contentBlocks.length === 0 && (
+      {solin.contentBlocks.length === 0 && !readOnly && (
         <TouchableOpacity
           style={[styles.emptyStateAddBtn]}
           onPress={event => {
@@ -766,14 +777,16 @@ export default function SolinPage() {
           <Text style={styles.emptyStateAddBtnText}>+</Text>
         </TouchableOpacity>
       )}
-      <View style={styles.buttonRow}>
-        <Button
-          title={saving ? "Saving..." : "Save"}
-          onPress={() => solin && saveSolin(solin.contentBlocks)}
-          color="#4caf50"
-          disabled={saving}
-        />
-      </View>
+      {!readOnly && (
+        <View style={styles.buttonRow}>
+          <Button
+            title={saving ? "Saving..." : "Save"}
+            onPress={() => solin && saveSolin(solin.contentBlocks)}
+            color="#4caf50"
+            disabled={saving}
+          />
+        </View>
+      )}
       <Modal
         visible={showBlockMenu}
         transparent

@@ -16,6 +16,8 @@ import {
 } from "react-native";
 import axios from "axios";
 import { jwtDecode } from "jwt-decode";
+import * as Clipboard from "expo-clipboard";
+import * as Linking from "expo-linking";
 import { useSelector } from "react-redux";
 import { RootState } from "../store/store";
 import { useRouter } from "expo-router";
@@ -34,6 +36,7 @@ interface Solin {
   description?: string;
   owner: string;
   sharedWith?: SharedUser[];
+  linkShareEnabled?: boolean;
 }
 
 interface Testimonial {
@@ -58,24 +61,8 @@ interface DecodedToken {
 
 const copyToClipboard = async (text: string): Promise<boolean> => {
   try {
-    if (Platform.OS === 'web') {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } else {
-      // For React Native
-      // @ts-ignore - Clipboard API fallback
-      if (Platform.select({
-        ios: true,
-        android: true,
-        default: false
-      })) {
-        // @ts-ignore
-        const Clipboard = require('react-native').Clipboard;
-        Clipboard.setString(text);
-        return true;
-      }
-    }
-    return false;
+    await Clipboard.setStringAsync(text);
+    return true;
   } catch (error) {
     console.error('Clipboard error:', error);
     return false;
@@ -85,6 +72,9 @@ const copyToClipboard = async (text: string): Promise<boolean> => {
 interface ShareModalProps {
   isVisible: boolean;
   shareLink: string;
+  linkEnabled: boolean;
+  onCopyLink: () => void;
+  onDisableLink: () => void;
   sharingEmail: string;
   onEmailChange: (email: string) => void;
   onShare: (email: string) => void;
@@ -99,6 +89,9 @@ interface ShareModalProps {
 const ShareModal: React.FC<ShareModalProps> = ({
   isVisible,
   shareLink,
+  linkEnabled,
+  onCopyLink,
+  onDisableLink,
   sharingEmail,
   onEmailChange,
   onShare,
@@ -123,23 +116,29 @@ const ShareModal: React.FC<ShareModalProps> = ({
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Share for Viewing</Text>
           <Text style={styles.sectionDescription}>
-            Anyone with this link can view the Solin (read-only access)
+            Anyone with this link who is signed in can view the Solin (read-only access)
           </Text>
-          <Text selectable style={styles.linkText}>
-            {shareLink}
-          </Text>
+          {linkEnabled && (
+            <Text selectable style={styles.linkText}>
+              {shareLink}
+            </Text>
+          )}
           <TouchableOpacity
             style={[styles.modalButton, { backgroundColor: '#4CAF50' }]}
-            onPress={async () => {
-              const success = await copyToClipboard(shareLink);
-              Alert.alert(
-                success ? "Success" : "Error",
-                success ? "Link copied to clipboard" : "Failed to copy link"
-              );
-            }}
+            onPress={onCopyLink}
           >
-            <Text style={styles.modalButtonText}>Copy View-Only Link</Text>
+            <Text style={styles.modalButtonText}>
+              {linkEnabled ? "Copy View-Only Link" : "Create & Copy View-Only Link"}
+            </Text>
           </TouchableOpacity>
+          {linkEnabled && (
+            <TouchableOpacity
+              style={[styles.modalButton, { backgroundColor: '#B00020', marginTop: 4 }]}
+              onPress={onDisableLink}
+            >
+              <Text style={styles.modalButtonText}>Stop Link Sharing</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Edit access section */}
@@ -279,7 +278,6 @@ export default function MySolins() {
   const [isShareModalVisible, setIsShareModalVisible] = useState(false);
   const [sharingEmail, setSharingEmail] = useState('');
   const [selectedSolinForSharing, setSelectedSolinForSharing] = useState<Solin | null>(null);
-  const [shareType, setShareType] = useState<'read' | 'edit'>('read');
   const [shareLink, setShareLink] = useState<string>("");
   const [isRenameModalVisible, setIsRenameModalVisible] = useState(false);
 
@@ -464,19 +462,34 @@ export default function MySolins() {
   const openShareModal = (solin: Solin) => {
     setSelectedSolinForSharing(solin);
     setSharingEmail('');
-    setShareType('read');
-    setShareLink('');
+    // a link that opens this app (exp://, the app scheme, or the web origin) on the document page
+    setShareLink(Linking.createURL('/main/solinpage', { queryParams: { solinId: solin._id } }));
     setIsShareModalVisible(true);
-    const link = `https://yourdomain.com/main/solinpage?solinId=${solin._id}&access=read`;
-    setShareLink(link);
   };
 
-  const handleShareTypeChange = (type: 'read' | 'edit') => {
-    setShareType(type);
-    if (selectedSolinForSharing) {
-      const link = `https://yourdomain.com/main/solinpage?solinId=${selectedSolinForSharing._id}&access=${type}`;
-      setShareLink(link);
+  const setLinkSharing = async (enabled: boolean): Promise<boolean> => {
+    if (!selectedSolinForSharing) return false;
+    try {
+      await axios.put(
+        `${BASE_URL}/documents/${selectedSolinForSharing._id}/link`,
+        { enabled },
+        { headers: { Authorization: `Bearer ${authToken}` } }
+      );
+      const patch = { linkShareEnabled: enabled };
+      setSelectedSolinForSharing({ ...selectedSolinForSharing, ...patch });
+      setMySolins(prev => prev.map(s => (s._id === selectedSolinForSharing._id ? { ...s, ...patch } : s)));
+      return true;
+    } catch (error: any) {
+      Alert.alert("Error", error.response?.data?.message || "Failed to update link sharing");
+      return false;
     }
+  };
+
+  const handleCopyLink = async () => {
+    // the link only works once the owner has switched sharing on
+    if (!selectedSolinForSharing?.linkShareEnabled && !(await setLinkSharing(true))) return;
+    const copied = await copyToClipboard(shareLink);
+    Alert.alert(copied ? "Success" : "Error", copied ? "Link copied to clipboard" : "Failed to copy link");
   };
 
   const handleNativeShare = async () => {
@@ -799,6 +812,9 @@ export default function MySolins() {
       <ShareModal
         isVisible={isShareModalVisible}
         shareLink={shareLink}
+        linkEnabled={!!selectedSolinForSharing?.linkShareEnabled}
+        onCopyLink={handleCopyLink}
+        onDisableLink={() => setLinkSharing(false)}
         sharingEmail={sharingEmail}
         onEmailChange={setSharingEmail}
         onShare={(email) => selectedSolinForSharing && handleShare(selectedSolinForSharing._id, email)}

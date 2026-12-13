@@ -59,20 +59,40 @@ router.get('/:id', authMiddleware, async (req, res) => {
   const { id } = req.params;
   try {
     const document = await Document.findById(id).lean();
-    const canRead = document && (
-      document.owner.toString() === req.user._id ||
-      document.linkShareEnabled ||
-      document.sharedWith.some(s => s.email === req.user.email && !s.deleted)
-    );
+    const accessType = !document ? null
+      : document.owner.toString() === req.user._id ? 'owner'
+      : document.sharedWith.some(s => s.email === req.user.email && !s.deleted) ? 'edit'
+      : document.linkShareEnabled ? 'read'
+      : null;
     // same 404 for "missing" and "not yours" so ids can't be probed
-    if (!canRead) {
+    if (!accessType) {
       return res.status(404).json({ message: "Document not found" });
     }
-    res.status(200).json(document);
+    res.status(200).json({ ...document, accessType });
   } catch (error) {
     console.log(error);
     res.status(500).json({ message: "Error fetching document." });
   }
+});
+
+// Turn the public read-only link on or off (owner only)
+router.put('/:id/link', authMiddleware, async (req, res) => {
+    if (typeof req.body.enabled !== 'boolean') {
+        return res.status(400).json({ success: false, message: "enabled must be true or false" });
+    }
+    try {
+        const result = await Document.updateOne(
+            { _id: req.params.id, owner: req.user._id },
+            { linkShareEnabled: req.body.enabled }
+        );
+        if (!result.matchedCount) {
+            return res.status(404).json({ success: false, message: "Document not found" });
+        }
+        res.json({ success: true, linkShareEnabled: req.body.enabled });
+    } catch (error) {
+        console.error('Link share error:', error);
+        res.status(500).json({ success: false, message: "Error updating link sharing" });
+    }
 });
 
 // Update a document
