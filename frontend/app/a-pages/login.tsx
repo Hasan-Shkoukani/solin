@@ -18,7 +18,7 @@ import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 
-const BASE_URL = "http://localhost:3000/api";
+import { BASE_URL } from "../../config";
 
 export default function Login() {
   const dispatch = useDispatch();
@@ -96,7 +96,7 @@ export default function Login() {
           )}
         </TouchableOpacity>
         <TouchableOpacity onPress={() => router.replace("/a-pages/signup")}>
-          <Text style={styles.linkText}>Don't have an account? Sign up</Text>
+          <Text style={styles.linkText}>Don&apos;t have an account? Sign up</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>

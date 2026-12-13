@@ -40,7 +40,7 @@ interface Solin {
   title: string;
   contentBlocks: ContentBlock[];
 }
-const BASE_URL = "http://localhost:3000/api";
+import { BASE_URL } from "../../config";
 const FONT_SIZES = [8, 12, 16, 18, 24, 32, 40, 50, 60, 72];
 const COLOR_PRESETS = [
   "#FFFFFF", "#00CFFF", "#4CAF50", "#FFC107", "#FF5722", "#E91E63", "#9C27B0", "#FF6B6B",
@@ -267,7 +267,7 @@ export default function SolinPage() {
       try {
         const formData = new FormData();
         formData.append("file", file);
-        const uploadRes = await fetch("http://localhost:3000/api/upload", {
+        const uploadRes = await fetch(`${BASE_URL}/upload`, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${authToken}`,

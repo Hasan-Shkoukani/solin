@@ -9,7 +9,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { all_courses } from "../main/courses";
 
-const BASE_URL = "http://localhost:3000/api";
+import { BASE_URL, SERVER_URL } from "../../config";
 
 export default function Account() {
   const dispatch = useDispatch();
@@ -317,7 +317,7 @@ export default function Account() {
               <Image 
                 source={{ 
                   uri: profileImage.includes('/uploads') 
-                    ? `http://localhost:3000${profileImage}`
+                    ? `${SERVER_URL}${profileImage}`
                     : profileImage 
                 }} 
                 style={styles.profileImage}

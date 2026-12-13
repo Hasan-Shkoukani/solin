@@ -3,7 +3,7 @@ import { View, Text, TextInput, Button, Modal, StyleSheet, Alert, TouchableOpaci
 import axios from "axios";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = "http://localhost:3000/api";  // Make sure this matches your server port
+import { BASE_URL } from "../../config";
 
 interface CalendarEvent {
   _id?: string; // from MongoDB

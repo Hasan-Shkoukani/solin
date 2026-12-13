@@ -298,15 +298,18 @@ router.post('/:id/share', authMiddleware, async (req, res) => {
     }
 
     // Check if user exists
-    const sharedUser = await User.findOne({ email });
+    if (typeof email !== 'string') return res.status(400).json({ success: false, message: "Invalid email" });
+    const sharedUser = await User.findOne({ email: { $in: [email.trim().toLowerCase(), email] } });
     if (!sharedUser) return res.status(404).json({ success: false, message: "User not found" });
 
     // Update or add sharing
-    const existing = document.sharedWith.find(u => u.email === email);
+    // always store the account's real email so later access checks match exactly
+    const existing = document.sharedWith.find(u => u.email === sharedUser.email);
     if (existing) {
       existing.accessType = accessType;
+      existing.deleted = false;
     } else {
-      document.sharedWith.push({ email, accessType });
+      document.sharedWith.push({ email: sharedUser.email, accessType });
     }
     await document.save();
 

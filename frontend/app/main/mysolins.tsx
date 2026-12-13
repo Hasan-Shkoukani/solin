@@ -20,7 +20,7 @@ import { useSelector } from "react-redux";
 import { RootState } from "../store/store";
 import { useRouter } from "expo-router";
 
-const BASE_URL = "http://localhost:3000/api";
+import { BASE_URL } from "../../config";
 
 interface SharedUser {
   email: string;
@@ -288,7 +288,6 @@ export default function MySolins() {
         try {
             const decoded: any = jwtDecode(authToken);
             setUserId(decoded.id || decoded._id);
-            console.log('Decoded token in frontend:', decoded);
         } catch (error) {
             console.error('Token decode error:', error);
             setUserId(null);
@@ -776,7 +775,7 @@ export default function MySolins() {
                 style={styles.testimonialImage}
               />
             )}
-            <Text style={styles.testimonialContent}>"{currentTestimonial.content}"</Text>
+            <Text style={styles.testimonialContent}>&quot;{currentTestimonial.content}&quot;</Text>
             <Text style={styles.testimonialAuthor}>- {currentTestimonial.author}</Text>
           </View>
         </Animated.View>

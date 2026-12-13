@@ -1,4 +1,4 @@
-import React, { useContext, useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -6,10 +6,7 @@ import {
   TouchableOpacity,
   Animated,
   Easing,
-  Button,
-  ActivityIndicator,
   Alert,
-  ScrollView,
 } from "react-native";
 import axios from "axios";
 import { useSelector, useDispatch } from "react-redux";
@@ -21,7 +18,7 @@ import Account from "./account";
 import { RootState } from "../store/store";
 import { logout } from "../store/authSlice";
 
-const BASE_URL = "http://localhost:3000/api";
+import { BASE_URL } from "../../config";
 
 export default function Main({ navigation }: any) {
   const [page, setPage] = useState<"solins" | "about" | "account" | "calendar">("solins");

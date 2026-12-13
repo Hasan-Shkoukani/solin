@@ -13,7 +13,9 @@ router.post('/register', async (req, res) => {
             return res.status(400).json({ message: 'Missing required fields' });
         }
 
-        const exists = await User.findOne({ email });
+        // new accounts are stored lowercase; also match older mixed-case ones
+        const normalized = email.trim().toLowerCase();
+        const exists = await User.findOne({ email: { $in: [normalized, email] } });
         if (exists) {
             return res.status(400).json({ message: "Email already registered" });
         }
@@ -25,7 +27,7 @@ router.post('/register', async (req, res) => {
         const hashed = await bcrypt.hash(password, 10);
 
         const newUser = new User({
-            name, email, password: hashed
+            name, email: normalized, password: hashed
         });
 
         await newUser.save();
@@ -46,7 +48,7 @@ router.post('/login', async (req, res) => {
     if (typeof email !== 'string' || typeof password !== 'string') {
       return res.status(400).json({ success: false, message: 'Email and password required' });
     }
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: { $in: [email.trim().toLowerCase(), email] } });
     
     if (user && await bcrypt.compare(password, user.password)) {
       const token = jwt.sign(

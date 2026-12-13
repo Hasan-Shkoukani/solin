@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TextInput,
-  Button,
   StyleSheet,
   Alert,
   Animated,
@@ -12,6 +11,7 @@ import {
   Platform,
 } from "react-native";
 import axios from "axios";
+import { BASE_URL } from "../../config";
 import { useRouter } from "expo-router";
 
 export default function Signup() {
@@ -48,7 +48,7 @@ export default function Signup() {
 
   const handleSignup = async () => {
     try {
-      await axios.post("http://localhost:3000/api/auth/register", {
+      await axios.post(`${BASE_URL}/auth/register`, {
         email,
         name,
         password,
