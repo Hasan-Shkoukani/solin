@@ -2,13 +2,13 @@ const express = require('express');
 const router = express.Router();
 const Document = require('../models/Document');
 const User = require('../models/User');
+const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/authMiddleware');
 
 // Create a new document (POST /api/documents)
 router.post('/', authMiddleware, async (req, res) => {
   const { title, contentBlocks } = req.body;
   const userId = req.user._id;
-  console.log("logging in")
   try {
     const document = new Document({
       title,
@@ -29,35 +29,25 @@ router.post('/', authMiddleware, async (req, res) => {
 
 // Get all documents for a user (GET /api/documents/user/:userId)
 router.get('/user/:userId', authMiddleware, async (req, res) => {
-    const { userId } = req.params;
+    // users may only list their own documents
+    if (req.params.userId !== req.user._id) {
+        return res.status(403).json({ message: "You can only list your own documents." });
+    }
     try {
-        // Get owned documents
-        const ownedDocuments = await Document.find({ owner: userId });
-        
-        // Get shared documents (excluding deleted ones)
-        const user = await User.findById(userId);
-        const sharedDocuments = await Document.find({
-            'sharedWith': {
-                $elemMatch: {
-                    email: user.email,
-                    deleted: { $ne: true } // Only get non-deleted shares
-                }
-            }
-        });
+        const { _id: userId, email } = req.user;
+        const docs = await Document.find({
+            $or: [
+                { owner: userId },
+                { sharedWith: { $elemMatch: { email, deleted: { $ne: true } } } }
+            ]
+        }).lean();
 
-        // Combine and send both
-        const documents = [
-            ...ownedDocuments.map(doc => ({
-                ...doc.toObject(),
-                accessType: 'owner'
-            })),
-            ...sharedDocuments.map(doc => ({
-                ...doc.toObject(),
-                accessType: doc.sharedWith.find(s => s.email === user.email)?.accessType
-            }))
-        ];
-
-        res.status(200).json(documents);
+        res.status(200).json(docs.map(doc => ({
+            ...doc,
+            accessType: doc.owner.toString() === userId
+                ? 'owner'
+                : doc.sharedWith.find(s => s.email === email)?.accessType
+        })));
     } catch (error) {
         console.error('Fetch documents error:', error);
         res.status(500).json({ message: "Error fetching documents." });
@@ -102,7 +92,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
             });
         }
 
-        document.title = title;
+        if (title !== undefined) document.title = title;
         if (contentBlocks) {
             document.contentBlocks = contentBlocks; // <-- update contentBlocks
         }
@@ -195,6 +185,7 @@ router.post('/:id/contentBlocks', authMiddleware, async (req, res) => {
         }
 
         const newContentBlock = {
+            _id: new mongoose.Types.ObjectId().toString(), // schema requires a string _id
             type,
             content
         };
@@ -270,7 +261,7 @@ router.delete('/:documentId/contentBlocks/:contentBlockId', authMiddleware, asyn
             return res.status(404).json({ message: "Content block not found" });
         }
 
-        contentBlock.remove();
+        document.contentBlocks.pull(contentBlockId); // subdocument.remove() no longer exists in Mongoose 8
         document.updatedAt = new Date();
 
         await document.save();
@@ -376,13 +367,15 @@ router.put('/:id/content', authMiddleware, async (req, res) => {
       return res.status(404).json({ success: false, message: "Document not found" });
     }
 
-    const user = await User.findById(req.user._id);
-    
+    if (!Array.isArray(req.body.contentBlocks)) {
+      return res.status(400).json({ success: false, message: "contentBlocks must be an array" });
+    }
+
     // Check if user has edit access
     const hasEditAccess = 
       document.owner.toString() === req.user._id.toString() || 
       document.sharedWith.some(share => 
-        share.email === user.email && 
+        share.email === req.user.email && 
         share.accessType === 'edit' &&
         !share.deleted
       );
@@ -413,29 +406,17 @@ router.put('/:id/content', authMiddleware, async (req, res) => {
   }
 });
 
-// Update the remove access route
+// Remove the current user's own shared access
 router.put('/:id/removeAccess', authMiddleware, async (req, res) => {
   try {
-    const document = await Document.findById(req.params.id);
-    if (!document) {
-      return res.status(404).json({ success: false, message: "Document not found" });
-    }
-
-    const user = await User.findById(req.user._id);
-    const sharedUserIndex = document.sharedWith.findIndex(u => u.email === user.email);
-
-    if (sharedUserIndex === -1) {
+    const result = await Document.updateOne(
+      { _id: req.params.id, 'sharedWith.email': req.user.email },
+      { $pull: { sharedWith: { email: req.user.email } } }
+    );
+    if (!result.matchedCount) {
       return res.status(404).json({ success: false, message: "Share access not found" });
     }
-
-    // Remove the user from sharedWith array
-    document.sharedWith.splice(sharedUserIndex, 1);
-    await document.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Successfully removed access"
-    });
+    return res.status(200).json({ success: true, message: "Successfully removed access" });
   } catch (error) {
     console.error('Remove access error:', error);
     return res.status(500).json({ success: false, message: "Server error" });

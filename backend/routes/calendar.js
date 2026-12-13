@@ -9,7 +9,7 @@ router.use(authMiddleware);
 // GET user's events
 router.get("/", async (req, res) => {
   try {
-    const events = await CalendarEvent.find({ owner: req.user._id });
+    const events = await CalendarEvent.find({ owner: req.user._id }).lean();
     res.json({ events });
   } catch (err) {
     res.status(500).json({ message: "Failed to fetch events." });
@@ -36,9 +36,9 @@ router.post("/", async (req, res) => {
       type: event.type
     }));
 
-    // Remove all existing events for this user and insert new ones
-    await CalendarEvent.deleteMany({ owner: req.user._id });
+    // Insert first, then drop the old ones: a failed insert no longer wipes the user's calendar
     const savedEvents = await CalendarEvent.insertMany(cleanedEvents);
+    await CalendarEvent.deleteMany({ owner: req.user._id, _id: { $nin: savedEvents.map(e => e._id) } });
     res.json({ events: savedEvents });
   } catch (err) {
     console.error('Save error:', err);
@@ -51,22 +51,16 @@ router.put("/:id", async (req, res) => {
   try {
     const { title, day, startTime, endTime, location, color, type } = req.body;
     
-    // Ensure user owns the event
-    const event = await CalendarEvent.findOne({
-      _id: req.params.id,
-      owner: req.user._id
-    });
+    const updated = await CalendarEvent.findOneAndUpdate(
+      { _id: req.params.id, owner: req.user._id },
+      { title, day, startTime, endTime, location, color, type },
+      { new: true, runValidators: true }
+    );
 
-    if (!event) {
+    if (!updated) {
       return res.status(404).json({ message: "Event not found" });
     }
 
-    const updated = await CalendarEvent.findByIdAndUpdate(
-      req.params.id,
-      { title, day, startTime, endTime, location, color, type },
-      { new: true }
-    );
-    
     res.json(updated);
   } catch (err) {
     console.error('Update error:', err);
@@ -77,17 +71,10 @@ router.put("/:id", async (req, res) => {
 // DELETE (delete one event)
 router.delete("/:id", async (req, res) => {
   try {
-    // Ensure user owns the event
-    const event = await CalendarEvent.findOne({
-      _id: req.params.id,
-      owner: req.user._id
-    });
-
-    if (!event) {
+    const { deletedCount } = await CalendarEvent.deleteOne({ _id: req.params.id, owner: req.user._id });
+    if (!deletedCount) {
       return res.status(404).json({ message: "Event not found" });
     }
-
-    await CalendarEvent.findByIdAndDelete(req.params.id);
     res.json({ message: "Event deleted." });
   } catch (err) {
     res.status(500).json({ message: "Failed to delete event." });

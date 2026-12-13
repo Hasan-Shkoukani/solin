@@ -15,16 +15,14 @@ const fs = require('fs');
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' })); // documents hold many content blocks; default 100kb is too small
 
 mongoose.connect(process.env.MONGO_URI)
   .then(() => console.log("MongoDB connected"))
-  .catch(err => console.log("MongoDB connection error:", err));
+  .catch(err => { console.error("MongoDB connection error:", err); process.exit(1); });
 
 // Ensure uploads directory exists
-if (!fs.existsSync('uploads/profiles')) {
-    fs.mkdirSync('uploads/profiles', { recursive: true });
-}
+fs.mkdirSync(path.join(__dirname, 'uploads', 'profiles'), { recursive: true });
 
 // Add this BEFORE your route definitions
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -36,7 +34,6 @@ app.use('/api/upload', uploadRoutes); // FIXED: Add API prefix for upload routes
 app.use('/api/user', userRoutes); // <-- add this line after other app.use
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/calendar', calendarRoutes);
-app.use('/uploads', express.static('uploads'));  // <-- Serve uploaded files
 
 app.get('/', (req, res) => {
     res.send('RUNNING');

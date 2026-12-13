@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const Document = require('../models/Document');
-const User = require('../models/User');
 const axios = require('axios');
 const mongoose = require('mongoose');
 const path = require('path');
@@ -13,30 +12,17 @@ const Tesseract = require('tesseract.js');
 const authMiddleware = require('../middleware/authMiddleware');
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-
-// Function to extract text from images
-async function extractTextFromImage(imagePath) {
-  try {
-    const { data: { text } } = await Tesseract.recognize(
-      imagePath,
-      'eng',
-      { logger: m => console.log(m) }
-    );
-    return text;
-  } catch (error) {
-    console.error(`Error extracting text from image ${imagePath}:`, error);
-    return '';
-  }
-}
+const NOTES_DIR = path.join(__dirname, '..', 'data', 'LECTURE_NOTES');
+const MAX_CONTEXT_CHARS = 200000; // keeps prompts (and latency/cost) bounded for courses with many files
 
 // Function to extract text from different file types
-async function extractTextFromFile(filePath) {
+async function extractTextFromFile(filePath, ocr) {
   const ext = path.extname(filePath).toLowerCase();
   
   try {
     switch (ext) {
       case '.pdf':
-        const dataBuffer = fs.readFileSync(filePath);
+        const dataBuffer = await fs.promises.readFile(filePath);
         const pdfData = await pdf(dataBuffer);
         return pdfData.text;
         
@@ -55,7 +41,7 @@ async function extractTextFromFile(filePath) {
       case '.jpg':
       case '.jpeg':
       case '.png':
-        return await extractTextFromImage(filePath);
+        return (await ocr()).recognize(filePath).then(r => r.data.text);
         
       default:
         return '';
@@ -66,44 +52,48 @@ async function extractTextFromFile(filePath) {
   }
 }
 
-// Update the course content function with better logging
-async function getCourseContent(courseCode) {
-  const courseDir = path.join(__dirname, '..', 'data', 'LECTURE_NOTES', courseCode);
+// Extracted course text, cached per course: OCR/PDF parsing is slow and the files never change at runtime.
+const courseCache = new Map();
+
+async function loadCourseContent(courseDir) {
+  const files = (await fs.promises.readdir(courseDir)).sort();
+  let worker = null;
+  const ocr = async () => (worker ||= await Tesseract.createWorker('eng'));
   let allContent = '';
-  
-  console.log(`[AI] Checking course directory: ${courseDir}`);
 
   try {
-    if (!fs.existsSync(courseDir)) {
-      console.log(`[AI] Course directory not found for: ${courseCode}`);
-      return null;
-    }
-
-    const files = fs.readdirSync(courseDir);
-    console.log(`[AI] Found ${files.length} files for course ${courseCode}`);
-    
-    let processedFiles = 0;
-    
     for (const file of files) {
-      const filePath = path.join(courseDir, file);
-      const ext = path.extname(file).toLowerCase();
-      
-      if (['.pdf', '.docx', '.pptx', '.jpg', '.jpeg', '.png'].includes(ext)) {
-        console.log(`[AI] Processing file: ${file}`);
-        const text = await extractTextFromFile(filePath);
-        if (text.trim()) {
-          processedFiles++;
-          allContent += `\n=== Content from ${file} ===\n${text.trim()}\n`;
-        }
-      }
+      if (!['.pdf', '.docx', '.pptx', '.jpg', '.jpeg', '.png'].includes(path.extname(file).toLowerCase())) continue;
+      const text = (await extractTextFromFile(path.join(courseDir, file), ocr) || '').trim();
+      if (text) allContent += `\n=== Content from ${file} ===\n${text}\n`;
+      if (allContent.length >= MAX_CONTEXT_CHARS) break;
     }
+  } finally {
+    if (worker) await worker.terminate();
+  }
+  return allContent.trim().slice(0, MAX_CONTEXT_CHARS);
+}
 
-    console.log(`[AI] Successfully processed ${processedFiles} files for ${courseCode}`);
-    return allContent.trim();
-  } catch (error) {
-    console.error(`[AI] Error processing course content for ${courseCode}:`, error);
+async function getCourseContent(courseCode) {
+  // "CHM 101" / "chm101" -> CHM101; anything else (e.g. "../") is rejected so it can't escape NOTES_DIR
+  const code = String(courseCode).replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z0-9_-]+$/.test(code)) return null;
+
+  const courseDir = path.join(NOTES_DIR, code);
+  if (!fs.existsSync(courseDir)) {
+    console.log(`[AI] Course directory not found for: ${code}`);
     return null;
   }
+
+  if (!courseCache.has(code)) {
+    const pending = loadCourseContent(courseDir).catch(error => {
+      courseCache.delete(code); // don't cache failures
+      console.error(`[AI] Error processing course content for ${code}:`, error);
+      return null;
+    });
+    courseCache.set(code, pending);
+  }
+  return (await courseCache.get(code)) || null;
 }
 
 // Update the AI route with better error handling
@@ -122,21 +112,11 @@ router.post('/:id/aiGenerate', authMiddleware, async (req, res) => {
       });
     }
 
-    // Get user for permission check
-    const user = await User.findById(req.user._id);
-    if (!user) {
-      console.log('[AI] User not found:', req.user._id);
-      return res.status(401).json({
-        success: false,
-        message: "User not found"
-      });
-    }
-
     // Check if user has edit access
     const hasEditAccess = 
       document.owner.toString() === req.user._id.toString() || 
       document.sharedWith.some(share => 
-        share.email === user.email && 
+        share.email === req.user.email && 
         share.accessType === 'edit' &&
         !share.deleted
       );
@@ -150,7 +130,7 @@ router.post('/:id/aiGenerate', authMiddleware, async (req, res) => {
     }
 
     // Validate input
-    if (!prompt) {
+    if (typeof prompt !== 'string' || !prompt.trim()) {
       return res.status(400).json({ 
         success: false,
         message: "Prompt is required" 
@@ -187,8 +167,6 @@ ${courseContent
     ? 'FAILED TO FIND CONTENT, GENERATING FROM GENERAL KNOWLEDGE...\n'
     : ''}`;
 
-    console.log(courseContent);
-
     // Verify API key
     if (!GEMINI_API_KEY) {
       throw new Error('GEMINI_API_KEY not configured');
@@ -209,7 +187,8 @@ ${courseContent
           topP: 0.8,
           topK: 40
         }
-      }
+      },
+      { timeout: 60000 }
     ).catch(error => {
       console.error('[AI] Gemini API Error:', error.response?.data || error.message);
       throw new Error('Failed to generate AI response');

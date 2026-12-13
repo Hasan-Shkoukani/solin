@@ -9,17 +9,16 @@ router.post('/register', async (req, res) => {
     const { name, email, password } = req.body;
 
     try {
-        if (!email || !password || !name) {
+        if (typeof email !== 'string' || typeof password !== 'string' || typeof name !== 'string' || !email || !password || !name) {
             return res.status(400).json({ message: 'Missing required fields' });
         }
-        console.log("hello");
-        
+
         const exists = await User.findOne({ email });
         if (exists) {
             return res.status(400).json({ message: "Email already registered" });
         }
 
-        if (!email.endsWith("neu.edu.tr")) {
+        if (!/@([\w-]+\.)*neu\.edu\.tr$/i.test(email)) {
             return res.status(400).json({ message: "Email format is not supported, must end with: neu.edu.tr" });
         }
 
@@ -32,6 +31,10 @@ router.post('/register', async (req, res) => {
         await newUser.save();
         res.status(201).json({ message: "User Registered Successfully!" });
     } catch (error) {
+        if (error.code === 11000) {
+            return res.status(400).json({ message: "Email already registered" });
+        }
+        console.error('Register error:', error);
         res.status(500).json({ message: "Server Error!" });
     }
 });
@@ -40,6 +43,9 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ success: false, message: 'Email and password required' });
+    }
     const user = await User.findOne({ email });
     
     if (user && await bcrypt.compare(password, user.password)) {

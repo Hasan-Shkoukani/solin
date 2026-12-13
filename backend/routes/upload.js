@@ -15,10 +15,10 @@ const storage = multer.diskStorage({
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, uniqueSuffix + '-' + file.originalname);
+    cb(null, uniqueSuffix + '-' + path.basename(file.originalname).replace(/[^\w.\-]/g, '_'));
   }
 });
-const upload = multer({ storage: storage });
+const upload = multer({ storage: storage, limits: { fileSize: 25 * 1024 * 1024 } });
 
 // Upload a file
 router.post('/', authMiddleware, upload.single('file'), (req, res) => {
@@ -38,12 +38,12 @@ router.post('/', authMiddleware, upload.single('file'), (req, res) => {
 
 // Delete a file
 router.delete('/:filename', authMiddleware, (req, res) => {
-    const filename = req.params.filename;
-    const filePath = path.join(__dirname, '../uploads', filename);
+    const filename = path.basename(req.params.filename); // blocks ../ traversal via encoded slashes
+    const filePath = path.join(uploadDir, filename);
 
     fs.unlink(filePath, (err) => {
         if (err) {
-            return res.status(500).json({ message: 'Error deleting file', error: err });
+            return res.status(err.code === 'ENOENT' ? 404 : 500).json({ message: 'Error deleting file' });
         }
         res.status(200).json({ message: 'File deleted successfully' });
     });

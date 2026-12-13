@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
+const Document = require('../models/Document');
+const CalendarEvent = require('../models/CalendarEvent');
 const authMiddleware = require('../middleware/authMiddleware');
 const multer = require('multer');
 const fs = require('fs');
@@ -38,7 +40,7 @@ const upload = multer({
 // Get user info
 router.get('/info', authMiddleware, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id);
+    const user = await User.findById(req.user._id).lean();
     if (!user) return res.status(404).json({ message: "User not found" });
     res.json({
       username: user.name,
@@ -85,7 +87,11 @@ router.put('/password', authMiddleware, async (req, res) => {
 // Delete account
 router.delete('/', authMiddleware, async (req, res) => {
   try {
-    await User.findByIdAndDelete(req.user._id);
+    await Promise.all([
+      Document.deleteMany({ owner: req.user._id }),
+      CalendarEvent.deleteMany({ owner: req.user._id }),
+      User.findByIdAndDelete(req.user._id)
+    ]);
     res.json({ message: "Account deleted" });
   } catch (err) {
     res.status(500).json({ message: "Error deleting account" });
@@ -150,7 +156,8 @@ router.put('/profile-image', authMiddleware, (req, res) => {
 // Get user courses
 router.get('/courses', authMiddleware, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id); // <-- use _id
+    const user = await User.findById(req.user._id).select('courses').lean();
+    if (!user) return res.status(404).json({ message: "User not found" });
     res.json({ courses: user.courses });
   } catch (err) {
     res.status(500).json({ message: 'Failed to fetch courses.' });
